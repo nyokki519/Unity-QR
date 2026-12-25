@@ -311,7 +311,7 @@ async function exportCSV(type) {
     events: [["イベントID","eventId"],["イベント名","eventTitle"],["開催日時","eventDate"],["会場","venue"],["申込数","registrationCount"],["キャンセル数","cancellationCount"],["実参加数","attendanceCount"]],
   }[type];
   const lines = [columns.map(c=>csvCell(c[0])).join(","), ...result.rows.map(row=>columns.map(c=>csvCell(row[c[1]])).join(","))];
-  const blob = new Blob(["\\uFEFF" + lines.join("\\r\\n")], {type:"text/csv;charset=utf-8"});
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {type:"text/csv;charset=utf-8"});
   const url = URL.createObjectURL(blob);
   const previousUrl = document.querySelector("#downloadExport")?.dataset.url;
   if (previousUrl) URL.revokeObjectURL(previousUrl);
