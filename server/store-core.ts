@@ -559,28 +559,28 @@ export class ReceptionStore {
     const marks = ids.map(() => "?").join(",");
     const allMarks = allIds.map(() => "?").join(",");
     const registrations = this.rows(
-      \`SELECT r.event_id eventId,r.participant_id participantId,r.status,p.name,p.member_id memberId
+      `SELECT r.event_id eventId,r.participant_id participantId,r.status,p.name,p.member_id memberId
        FROM registrations r JOIN participants p ON p.id=r.participant_id
-       WHERE r.event_id IN (\${marks}) ORDER BY p.name,r.event_id\`,
+       WHERE r.event_id IN (${marks}) ORDER BY p.name,r.event_id`,
       ...ids,
     );
     const allRegistrations = this.rows(
-      \`SELECT r.event_id eventId,r.participant_id participantId,r.status,p.name,p.member_id memberId
+      `SELECT r.event_id eventId,r.participant_id participantId,r.status,p.name,p.member_id memberId
        FROM registrations r JOIN participants p ON p.id=r.participant_id
-       WHERE r.event_id IN (\${allMarks})\`,
+       WHERE r.event_id IN (${allMarks})`,
       ...allIds,
     );
     const visits = this.rows(
-      \`SELECT a.event_id eventId,a.participant_id participantId,a.checked_in_at checkedInAt,a.source,
+      `SELECT a.event_id eventId,a.participant_id participantId,a.checked_in_at checkedInAt,a.source,
        p.name,p.member_id memberId,e.title eventTitle,e.starts_at eventStartsAt
        FROM attendance a JOIN participants p ON p.id=a.participant_id
        JOIN events e ON e.id=a.event_id
-       WHERE a.state='in' AND a.event_id IN (\${marks}) ORDER BY a.checked_in_at\`,
+       WHERE a.state='in' AND a.event_id IN (${marks}) ORDER BY a.checked_in_at`,
       ...ids,
     );
     const allVisits = this.rows(
-      \`SELECT a.event_id eventId,a.participant_id participantId,a.checked_in_at checkedInAt
-       FROM attendance a WHERE a.state='in' AND a.event_id IN (\${allMarks})\`,
+      `SELECT a.event_id eventId,a.participant_id participantId,a.checked_in_at checkedInAt
+       FROM attendance a WHERE a.state='in' AND a.event_id IN (${allMarks})`,
       ...allIds,
     );
     const cohort = new Set(registrations.map((r) => r.participantId));
