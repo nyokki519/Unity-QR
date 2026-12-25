@@ -292,7 +292,8 @@ function exportsHTML() {
     <section class="panel"><h2>出力内容</h2><ul><li>参加者：参加者ID、氏名、会員ID、申込回数、キャンセル回数、実参加回数、初回・最終参加日時、初回参加／リピーター区分</li><li>受付履歴：イベント、開催日、参加者、受付日時、受付方法</li><li>イベント別：イベント名、開催日、会場、申込数、キャンセル数、実参加数</li></ul><p class="hint">CSVはExcelで開きやすいUTF-8 BOM付きです。</p></section>`;
 }
 function csvCell(value) {
-  const text = String(value ?? "");
+  let text = String(value ?? "");
+  if (/^[\\s]*[=+\\-@]/.test(text)) text = "'" + text;
   return '"' + text.replace(/"/g, '""') + '"';
 }
 async function exportCSV(type) {
@@ -312,7 +313,7 @@ async function exportCSV(type) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url; link.download = `unityqr-${type}-${new Date().toISOString().slice(0,10)}.csv`;
-  document.body.append(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+  document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   notify(`${result.rows.length}件をCSV出力しました。`);
 }
 function scannerHTML() {
