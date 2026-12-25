@@ -272,22 +272,27 @@ function validate(input: any): asserts input is OwnedSnapshot {
     if (!Array.isArray(rows)) fail("invalid_migration");
     total += rows.length;
     if (total > 50000) fail("migration_too_large", 413);
-    for (const row of rows) {
-      if (
-        !row ||
-        typeof row !== "object" ||
-        Array.isArray(row) ||
-        Object.keys(row).sort().join() !== [...keys].sort().join()
-      )
-        fail("invalid_migration");
-      for (const value of Object.values(row))
+    for (const [rowIndex, row] of rows.entries()) {
+      try {
         if (
-          value !== null &&
-          typeof value !== "string" &&
-          !(typeof value === "number" && Number.isSafeInteger(value))
+          !row ||
+          typeof row !== "object" ||
+          Array.isArray(row) ||
+          Object.keys(row).sort().join() !== [...keys].sort().join()
         )
           fail("invalid_migration");
-      validateRow(table, row);
+        for (const value of Object.values(row))
+          if (
+            value !== null &&
+            typeof value !== "string" &&
+            !(typeof value === "number" && Number.isSafeInteger(value))
+          )
+            fail("invalid_migration");
+        validateRow(table, row);
+      } catch {
+        // Expose only structural location, never row contents or personal data.
+        fail("invalid_migration:" + table + "[" + rowIndex + "]");
+      }
     }
   }
   if (
