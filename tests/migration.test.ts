@@ -246,3 +246,17 @@ test('backup restores an accepted form linked by Analytics before its first LINE
  const claim=new FormClaims(target).redeem(raw,'b'.repeat(64));assert.equal(claim.person.id,before.participant_id);
  }finally{s.db.close();target.close();}
 });
+
+test("migration validation errors identify only the failing table and row index", () => {
+  const s = source();
+  try {
+    const broken = structuredClone(exportSnapshot(s.db));
+    broken.tables.participants[0].name = 42;
+    assert.throws(
+      () => importOwnedSnapshot(new Store(":memory:"), broken),
+      /invalid_migration:participants\\[0\\]/,
+    );
+  } finally {
+    s.db.close();
+  }
+});
