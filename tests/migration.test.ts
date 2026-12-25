@@ -255,7 +255,7 @@ test("migration validation errors identify only the failing table and row index"
     broken.tables.participants[0].name = 42;
     assert.throws(
       () => importOwnedSnapshot(target, broken),
-      /invalid_migration:participants\\[0\\]/,
+      /invalid_migration:participants\[0\]/,
     );
     assert.equal(target.row("SELECT count(*) n FROM users").n, 0);
   } finally {
