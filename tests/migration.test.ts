@@ -249,14 +249,17 @@ test('backup restores an accepted form linked by Analytics before its first LINE
 
 test("migration validation errors identify only the failing table and row index", () => {
   const s = source();
+  const target = new Store(":memory:");
   try {
     const broken = structuredClone(exportSnapshot(s.db));
     broken.tables.participants[0].name = 42;
     assert.throws(
-      () => importOwnedSnapshot(new Store(":memory:"), broken),
+      () => importOwnedSnapshot(target, broken),
       /invalid_migration:participants\\[0\\]/,
     );
+    assert.equal(target.row("SELECT count(*) n FROM users").n, 0);
   } finally {
     s.db.close();
+    target.close();
   }
 });
