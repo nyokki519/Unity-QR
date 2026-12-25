@@ -607,6 +607,27 @@ test("participant exports count repeat visits by stable member identity and enfo
     assert.equal(repeated.attendanceCount, 2);
     assert.equal(repeated.repeatStatus, "リピーター");
     assert.equal(repeated.registrationCount, 2);
+    assert.ok(repeated.firstVisitAt);
+    assert.ok(repeated.lastVisitAt);
+
+    const cancelled = h.store.register(admin, secondEvent.id, { name: "Cancelled Person", memberId: "member-cancelled" }, crypto.randomUUID());
+    h.store.cancel(admin, secondEvent.id, cancelled.id, "test cancellation", crypto.randomUUID());
+    const eventSummary = await h.call("/api/v2/exports?type=events&event=" + secondEvent.id, "GET", undefined, adminCookie);
+    assert.equal(eventSummary.status, 200);
+    const eventRows = await eventSummary.json();
+    assert.equal(eventRows.rows[0].registrationCount, 2);
+    assert.equal(eventRows.rows[0].cancellationCount, 1);
+    assert.equal(eventRows.rows[0].attendanceCount, 1);
+
+    h.store.undo(admin, secondEvent.id, member.id, "test undo", crypto.randomUUID());
+    const afterUndo = await h.call("/api/v2/exports?type=participants&event=" + secondEvent.id, "GET", undefined, adminCookie);
+    const afterUndoRows = await afterUndo.json();
+    const afterUndoPerson = afterUndoRows.rows.find((row: any) => row.participantId === member.id);
+    assert.equal(afterUndoPerson.attendanceCount, 1);
+    assert.equal(afterUndoPerson.repeatStatus, "初回参加");
+
+    assert.equal((await h.call("/api/v2/exports?type=participants&from=2026-02-30", "GET", undefined, adminCookie)).status, 400);
+    assert.equal((await h.call("/api/v2/exports?type=unknown", "GET", undefined, adminCookie)).status, 400);
 
     const staffCookie = await h.login("staff");
     assert.equal((await h.call("/api/v2/exports?type=participants&event=" + secondEvent.id, "GET", undefined, staffCookie)).status, 403);
