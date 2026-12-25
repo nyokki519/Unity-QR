@@ -6,12 +6,12 @@ QR側の実装・モックAPI・ローカルCloudflareランタイムでの検�
 
 ## 本番更新（初回移行を再実行しない）
 
-Macの `Unity-QR-test` で、提供されたブランチへ更新します。既存の `data/cloud-migration/deployment.json`、署名鍵、元DBは保持してください。更新中は受付を一時停止し、バックアップ以降の新規操作を避けてください。
+Macの `Unity-QR-test` で、現行の受付基盤ブランチ `feature/sheet-authoritative-reception` へ更新します。旧 `feature/line-auto-registration` は古いコードのため使用しないでください。既存の `data/cloud-migration/deployment.json`、署名鍵、元DBは保持してください。更新中は受付を一時停止し、バックアップ以降の新規操作を避けてください。
 
 ```bash
 cd "$HOME/Unity-QR-test"
 git fetch origin
-git switch feature/line-auto-registration
+git switch feature/sheet-authoritative-reception
 git pull --ff-only
 npm ci
 ```
