@@ -6,12 +6,12 @@ QR側の実装・モックAPI・ローカルCloudflareランタイムでの検�
 
 ## 本番更新（初回移行を再実行しない）
 
-Macの `Unity-QR-test` で、提供されたブランチへ更新します。既存の `data/cloud-migration/deployment.json`、署名鍵、元DBは保持してください。更新中は受付を一時停止し、バックアップ以降の新規操作を避けてください。
+Macの `Unity-QR-test` で、現行の受付基盤ブランチ `feature/sheet-authoritative-reception` へ更新します。旧 `feature/line-auto-registration` は古いコードのため使用しないでください。既存の `data/cloud-migration/deployment.json`、署名鍵、元DBは保持してください。更新中は受付を一時停止し、バックアップ以降の新規操作を避けてください。
 
 ```bash
 cd "$HOME/Unity-QR-test"
 git fetch origin
-git switch feature/line-auto-registration
+git switch feature/sheet-authoritative-reception
 git pull --ff-only
 npm ci
 ```
@@ -109,3 +109,8 @@ Cloudflareの無料枠にもリクエスト・CPU・SQL容量の上限があり�
 別紙 `qr-line-analytics.md` を参照。`npm run cloud:line-setup -- --analytics` で実際のAnalytics URL・既存運営パスワードを登録できます。取込は管理画面で明示した会場・定員、プレビューの同じ内容を確定して行います。Analytics側のAPIが未デプロイなら、接続済みとは扱いません。
 
 設定を終えたらMacのターミナルで `unset CLOUDFLARE_API_TOKEN` を実行してください。
+
+## 専用コードなしのQR再取得
+一度専用コードでLINE本人へ紐づけた申込は、「参加QR」「参加希望」のどちらでもQRリンクを再取得できます。対象が1イベントなら直接返信し、複数なら本人の申込イベントだけを選択肢に表示します。今後の未紐付けの新しい申込を、名前・計測IDで勝手に紐付けることはしません。新しい申込を初めて受け取る際は、申込完了画面からコード付きメッセージを送ってください。
+
+フォーム連携が有効で未紐付けなら、初回の専用コード送信を案内します。キャンセル済み・終了した申込にQRを発行せず、短いコマンドだけで参加を復活させません。旧LINE直接申込でキャンセルした参加の再開は、表示されるイベント選択ボタンで明示確認してから行います。フォーム連携なしの既存新規LINE申込は維持します。Reply APIのみ使用し、Push配信は追加していません。

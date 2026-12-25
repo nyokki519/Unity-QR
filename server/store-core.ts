@@ -1,3 +1,4 @@
+import {eventLifecycle,canonicalEvent,archiveEvent,previewEventMerge,mergeEvent} from "./event-organizing.js";
 import { randomUUID, randomBytes } from "node:crypto";
 import { checkPassword, digest, fail, text } from "./security.js";
 import type { SqlDriver } from "./storage.js";
@@ -30,6 +31,7 @@ export class ReceptionStore {
       CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY,event_id TEXT NOT NULL,payload TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',attempts INTEGER NOT NULL DEFAULT 0,next_attempt INTEGER NOT NULL DEFAULT 0,last_error TEXT,created_at TEXT NOT NULL,sequence INTEGER NOT NULL UNIQUE);
       CREATE TABLE IF NOT EXISTS sync_runs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,status TEXT NOT NULL,detail TEXT NOT NULL,created_at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS idx_audit_event ON audit(event_id,id);
+      CREATE INDEX IF NOT EXISTS idx_audit_action ON audit(action,event_id);
       CREATE INDEX IF NOT EXISTS idx_registration_participant ON registrations(participant_id);
       CREATE INDEX IF NOT EXISTS idx_participants_name ON participants(name);
       CREATE TABLE IF NOT EXISTS form_config(id INTEGER PRIMARY KEY CHECK(id=1),entry TEXT NOT NULL,enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
@@ -92,13 +94,23 @@ export class ReceptionStore {
       id,
     );
     if (!row) fail("event_not_found", 404);
-    return row;
+    const lifecycle=eventLifecycle(this,id);
+    if(write&&lifecycle.archived)fail("event_archived",409);
+    return {...row,...lifecycle};
   }
-  events(actor: Actor) {
+  canonicalEvent(id:string){return canonicalEvent(this,id);}
+  ticketEventIds(id:string){return [id,...this.rows("SELECT DISTINCT event_id FROM audit WHERE action='event_merge'").map(row=>row.event_id).filter(source=>this.canonicalEvent(source)===id)];}
+  archiveEvent(actor:Actor,id:string,reason:string,key:string){return archiveEvent(this,actor,id,reason,key);}
+  restoreEvent(actor:Actor,id:string,reason:string,key:string){return archiveEvent(this,actor,id,reason,key,true);}
+  previewEventMerge(actor:Actor,sourceId:string,targetId:string){return previewEventMerge(this,actor,sourceId,targetId);}
+  mergeEvent(actor:Actor,sourceId:string,targetId:string,fingerprint:string,key:string){return mergeEvent(this,actor,sourceId,targetId,fingerprint,key);}
+  events(actor: Actor, includeArchived=false) {
     return this.rows("SELECT id FROM events ORDER BY starts_at DESC")
       .filter((r) => actor.role === "Admin" || actor.events.includes(r.id))
+      .filter(r=>includeArchived||!eventLifecycle(this,r.id).archived)
       .map((r) => ({
         ...this.event(actor, r.id),
+        aliases: this.rows('SELECT external_event_id FROM form_event_mappings WHERE event_id=? ORDER BY external_event_id',r.id).map(row=>row.external_event_id),
         ...this.summary(actor, r.id),
       }));
   }
@@ -198,7 +210,7 @@ export class ReceptionStore {
   }
   updateEvent(actor: Actor, eventId: string, body: any, key: string) {
     this.admin(actor);
-    this.event(actor, eventId, true);
+    const previous = this.event(actor, eventId, true);
     const title = text(body.title),
       venue = text(body.venue),
       starts = Date.parse(body.startsAt),
@@ -220,6 +232,9 @@ export class ReceptionStore {
       key,
       digest(JSON.stringify(["event_update", eventId, body])),
       () => {
+        if (this.row("SELECT 1 FROM audit WHERE event_id=? AND action='event_merge_receive' LIMIT 1",eventId) &&
+            new Date(starts).toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'}) !== new Date(previous.startsAt).toLocaleDateString('sv-SE',{timeZone:'Asia/Tokyo'}))
+          fail('merge_date_mismatch',409);
         if (body.capacity < this.summary(actor, eventId).checkedIn)
           fail("capacity_reached", 409);
         this.run(
@@ -525,6 +540,92 @@ export class ReceptionStore {
         return { ok: true };
       },
     );
+  }
+  exportData(actor: Actor, filter: { eventId?: string; from?: string; to?: string } = {}) {
+    const validDate = (value?: string) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z")) && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value);
+    if (!validDate(filter.from) || !validDate(filter.to)) fail("invalid_export_filter");
+    if (filter.from && filter.to && filter.from > filter.to) fail("invalid_export_filter");
+    const day = (value: string) => new Date(Date.parse(value) + 9 * 3600_000).toISOString().slice(0, 10);
+    const accessibleEvents = this.rows("SELECT id,title,starts_at startsAt,venue FROM events ORDER BY starts_at")
+      .filter((e) => actor.role === "Admin" || actor.events.includes(e.id));
+    const events = accessibleEvents
+      .filter((e) => !filter.eventId || e.id === filter.eventId)
+      .filter((e) => !filter.from || day(e.startsAt) >= filter.from)
+      .filter((e) => !filter.to || day(e.startsAt) <= filter.to);
+    if (filter.eventId && !accessibleEvents.some((e) => e.id === filter.eventId)) fail("forbidden", 403);
+    const ids = events.map((e) => e.id);
+    const allIds = accessibleEvents.map((e) => e.id);
+    if (!ids.length || !allIds.length) return { participants: [], attendance: [], events: [] };
+    const marks = ids.map(() => "?").join(",");
+    const allMarks = allIds.map(() => "?").join(",");
+    const registrations = this.rows(
+      `SELECT r.event_id eventId,r.participant_id participantId,r.status,p.name,p.member_id memberId
+       FROM registrations r JOIN participants p ON p.id=r.participant_id
+       WHERE r.event_id IN (${marks}) ORDER BY p.name,r.event_id`,
+      ...ids,
+    );
+    const allRegistrations = this.rows(
+      `SELECT r.event_id eventId,r.participant_id participantId,r.status,p.name,p.member_id memberId
+       FROM registrations r JOIN participants p ON p.id=r.participant_id
+       WHERE r.event_id IN (${allMarks})`,
+      ...allIds,
+    );
+    const visits = this.rows(
+      `SELECT a.event_id eventId,a.participant_id participantId,a.checked_in_at checkedInAt,a.source,
+       p.name,p.member_id memberId,e.title eventTitle,e.starts_at eventStartsAt
+       FROM attendance a JOIN participants p ON p.id=a.participant_id
+       JOIN events e ON e.id=a.event_id
+       WHERE a.state='in' AND a.event_id IN (${marks}) ORDER BY a.checked_in_at`,
+      ...ids,
+    );
+    const allVisits = this.rows(
+      `SELECT a.event_id eventId,a.participant_id participantId,a.checked_in_at checkedInAt
+       FROM attendance a WHERE a.state='in' AND a.event_id IN (${allMarks})`,
+      ...allIds,
+    );
+    const cohort = new Set(registrations.map((r) => r.participantId));
+    const people = new Map<string, any>();
+    for (const row of allRegistrations) {
+      if (!cohort.has(row.participantId)) continue;
+      const item = people.get(row.participantId) || {
+        participantId: row.participantId, name: row.name, memberId: row.memberId || "",
+        registrationCount: 0, cancellationCount: 0, attendanceCount: 0,
+        firstVisitAt: "", lastVisitAt: "",
+      };
+      item.registrationCount++;
+      if (row.status === "cancelled") item.cancellationCount++;
+      people.set(row.participantId, item);
+    }
+    for (const row of allVisits) {
+      if (!cohort.has(row.participantId)) continue;
+      const item = people.get(row.participantId);
+      if (!item) continue;
+      item.attendanceCount++;
+      if (!item.firstVisitAt || row.checkedInAt < item.firstVisitAt) item.firstVisitAt = row.checkedInAt;
+      if (!item.lastVisitAt || row.checkedInAt > item.lastVisitAt) item.lastVisitAt = row.checkedInAt;
+    }
+    const participantRows = [...people.values()].map((p) => ({
+      ...p, repeatStatus: p.attendanceCount >= 2 ? "リピーター" : p.attendanceCount === 1 ? "初回参加" : "未参加",
+    })).sort((a, b) => b.attendanceCount - a.attendanceCount || a.name.localeCompare(b.name, "ja"));
+    const eventRows = events.map((e) => {
+      const registered = registrations.filter((r) => r.eventId === e.id);
+      const checked = visits.filter((v) => v.eventId === e.id);
+      return {
+        eventId: e.id, eventTitle: e.title, eventDate: e.startsAt, venue: e.venue,
+        registrationCount: registered.length,
+        cancellationCount: registered.filter((r) => r.status === "cancelled").length,
+        attendanceCount: checked.length,
+      };
+    });
+    return {
+      participants: participantRows,
+      attendance: visits.map((v) => ({
+        eventId: v.eventId, eventTitle: v.eventTitle, eventDate: v.eventStartsAt,
+        participantId: v.participantId, name: v.name, memberId: v.memberId || "",
+        checkedInAt: v.checkedInAt, source: v.source,
+      })),
+      events: eventRows,
+    };
   }
   history(actor: Actor, eventId: string) {
     this.event(actor, eventId);

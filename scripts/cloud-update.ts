@@ -94,19 +94,38 @@ async function main() {
       }
       chunks.push(value);
     }
-    const raw = Buffer.concat(chunks),
-      snapshot = JSON.parse(raw.toString());
-    const copy = new Store(":memory:");
-    try {
-      importOwnedSnapshot(copy, snapshot);
-    } finally {
-      copy.close();
-    }
+    const raw = Buffer.concat(chunks);
+    // Preserve the exact production snapshot before parsing or validating it.
+    // The file is private (0600) because it contains participant and account data.
     mkdirSync("data/cloud-backups", { recursive: true, mode: 0o700 });
     backupPath = resolve(
       "data/cloud-backups/" + Date.now() + "-" + randomUUID() + ".json",
     );
     writeFileSync(backupPath, raw, { flag: "wx", mode: 0o600 });
+
+    let snapshot: unknown;
+    try {
+      snapshot = JSON.parse(raw.toString("utf8"));
+    } catch {
+      throw new Error(
+        "本番バックアップを保存しましたが、JSONとして読み取れません。保存先: " +
+          backupPath,
+      );
+    }
+    const copy = new Store(":memory:");
+    try {
+      importOwnedSnapshot(copy, snapshot);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "unknown";
+      throw new Error(
+        "本番バックアップを保存しましたが、復元検証に失敗しました (" +
+          reason +
+          ")。保存先: " +
+          backupPath,
+      );
+    } finally {
+      copy.close();
+    }
   } finally {
     await fetch(state.url + "/api/v2/logout", {
       method: "POST",
