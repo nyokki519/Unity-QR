@@ -76,6 +76,8 @@ const errors = {
   integration_failed: "連携先に接続できません。受付記録は保存されています。",
   invalid_snapshot: "取込ファイルの形式が正しくありません。",
   invalid_input: "入力内容を確認してください。",
+  invalid_export_filter: "CSVの対象期間を確認してください。",
+  invalid_export_type: "CSVの種類を確認してください.",
   invalid_event: "開催日時・受付時間・定員を確認してください。",
   reason_required: "変更理由を入力してください。",
   password_length: "パスワードは16〜128文字にしてください。",
@@ -287,7 +289,7 @@ function exportsHTML() {
       <label>対象イベント<select id="exportEvent"><option value="">全イベント</option>${choices.map(e=>`<option value="${esc(e.id)}">${esc(e.title)} · ${date(e.startsAt)}</option>`).join("")}</select></label>
       <label>開始日<input id="exportFrom" type="date"></label>
       <label>終了日<input id="exportTo" type="date"></label>
-    </div><p class="hint">期間はイベント開催日（日本時間）で絞り込みます。参加者の同一性は参加者IDを基準にし、名前だけで統合しません。受付取消済みの記録は実参加回数に含めません。</p>
+    </div><p class="hint">期間はイベント開催日（日本時間）で対象者・イベント履歴を絞り込みます。参加者の申込回数・実参加回数・初回／最終参加日は閲覧可能な全イベントの累計です。参加者の同一性は参加者IDを基準にし、名前だけで統合しません。受付取消済みの記録は実参加回数に含めません。</p>
     <div class="actions"><button class="primary" data-action="exportParticipants">参加者・リピート集計 CSV</button><button class="secondary" data-action="exportAttendance">受付履歴 CSV</button><button class="secondary" data-action="exportEvents">イベント別集計 CSV</button></div></section>
     <section class="panel"><h2>出力内容</h2><ul><li>参加者：参加者ID、氏名、会員ID、申込回数、キャンセル回数、実参加回数、初回・最終参加日時、初回参加／リピーター区分</li><li>受付履歴：イベント、開催日、参加者、受付日時、受付方法</li><li>イベント別：イベント名、開催日、会場、申込数、キャンセル数、実参加数</li></ul><p class="hint">CSVはExcelで開きやすいUTF-8 BOM付きです。</p></section>`;
 }
