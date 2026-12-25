@@ -290,7 +290,7 @@ function exportsHTML() {
       <label>開始日<input id="exportFrom" type="date"></label>
       <label>終了日<input id="exportTo" type="date"></label>
     </div><p class="hint">期間はイベント開催日（日本時間）で対象者・イベント履歴を絞り込みます。参加者の申込回数・実参加回数・初回／最終参加日は閲覧可能な全イベントの累計です。参加者の同一性は参加者IDを基準にし、名前だけで統合しません。受付取消済みの記録は実参加回数に含めません。</p>
-    <div class="actions"><button class="primary" data-action="exportParticipants">参加者・リピート集計 CSV</button><button class="secondary" data-action="exportAttendance">受付履歴 CSV</button><button class="secondary" data-action="exportEvents">イベント別集計 CSV</button></div></section>
+    <div class="actions"><button class="primary" data-action="exportParticipants">参加者・リピート集計 CSV</button><button class="secondary" data-action="exportAttendance">受付履歴 CSV</button><button class="secondary" data-action="exportEvents">イベント別集計 CSV</button></div><div id="exportResult" aria-live="polite" class="hint"></div></section>
     <section class="panel"><h2>出力内容</h2><ul><li>参加者：参加者ID、氏名、会員ID、申込回数、キャンセル回数、実参加回数、初回・最終参加日時、初回参加／リピーター区分</li><li>受付履歴：イベント、開催日、参加者、受付日時、受付方法</li><li>イベント別：イベント名、開催日、会場、申込数、キャンセル数、実参加数</li></ul><p class="hint">CSVはExcelで開きやすいUTF-8 BOM付きです。</p></section>`;
 }
 function csvCell(value) {
@@ -311,12 +311,15 @@ async function exportCSV(type) {
     events: [["イベントID","eventId"],["イベント名","eventTitle"],["開催日時","eventDate"],["会場","venue"],["申込数","registrationCount"],["キャンセル数","cancellationCount"],["実参加数","attendanceCount"]],
   }[type];
   const lines = [columns.map(c=>csvCell(c[0])).join(","), ...result.rows.map(row=>columns.map(c=>csvCell(row[c[1]])).join(","))];
-  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {type:"text/csv;charset=utf-8"});
+  const blob = new Blob(["\\uFEFF" + lines.join("\\r\\n")], {type:"text/csv;charset=utf-8"});
   const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url; link.download = `unityqr-${type}-${new Date().toISOString().slice(0,10)}.csv`;
-  document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-  notify(`${result.rows.length}件をCSV出力しました。`);
+  const previousUrl = document.querySelector("#downloadExport")?.dataset.url;
+  if (previousUrl) URL.revokeObjectURL(previousUrl);
+  const filename = `unityqr-${type}-${new Date().toISOString().slice(0,10)}.csv`;
+  const target = document.querySelector("#exportResult");
+  if (!target) { URL.revokeObjectURL(url); throw new Error("CSVの保存欄を表示できません。画面を開き直してください。"); }
+  target.innerHTML = `<p>${result.rows.length}件のCSVを準備しました。</p><a id="downloadExport" class="secondary" data-url="${url}" href="${url}" download="${filename}">CSVをダウンロード</a><p class="hint">iPhoneでは上のリンクをタップして保存・共有してください。</p>`;
+  notify(`${result.rows.length}件のCSVを準備しました。ダウンロードリンクをタップしてください。`);
 }
 function scannerHTML() {
   return (
