@@ -154,6 +154,11 @@ small {
   border: 1px solid var(--line);
   color: var(--ink);
 }
+.secondary[href] {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
 .danger {
   background: transparent;
   border: 1px solid #dcb9aa;
