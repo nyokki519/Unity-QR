@@ -235,6 +235,16 @@ export function createHandler(
           if(action==='merge-preview')return json(res,db.previewEventMerge(actor,input.sourceId,input.targetId));
           if(action==='merge')return json(res,db.mergeEvent(actor,input.sourceId,input.targetId,input.fingerprint,key));
         }
+        if (path.pathname === "/api/v2/exports" && method === "GET") {
+          const type = path.searchParams.get("type") || "participants";
+          if (!["participants", "attendance", "events"].includes(type)) fail("invalid_export_type");
+          const data = db.exportData(actor, {
+            eventId: path.searchParams.get("event") || undefined,
+            from: path.searchParams.get("from") || undefined,
+            to: path.searchParams.get("to") || undefined,
+          });
+          return json(res, { type, rows: data[type as keyof typeof data] });
+        }
         if (path.pathname === "/api/v2/participants") {
           if (method === "GET")
             return json(res, {
