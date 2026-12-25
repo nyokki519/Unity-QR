@@ -542,7 +542,7 @@ export class ReceptionStore {
     );
   }
   exportData(actor: Actor, filter: { eventId?: string; from?: string; to?: string } = {}) {
-    const validDate = (value?: string) => !value || /^\\d{4}-\\d{2}-\\d{2}$/.test(value);
+    const validDate = (value?: string) => !value || (/^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z")) && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value);
     if (!validDate(filter.from) || !validDate(filter.to)) fail("invalid_export_filter");
     if (filter.from && filter.to && filter.from > filter.to) fail("invalid_export_filter");
     const day = (value: string) => new Date(Date.parse(value) + 9 * 3600_000).toISOString().slice(0, 10);
