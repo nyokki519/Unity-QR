@@ -590,9 +590,11 @@ test("participant exports count repeat visits by stable member identity and enfo
   const h = await harness();
   try {
     assert.equal((await h.call("/api/v2/exports?type=participants")).status, 401);
+    const freshInput = { ...input, startsAt: new Date().toISOString(), opensAt: new Date(Date.now() - 60000).toISOString(), closesAt: new Date(Date.now() + 3600000).toISOString() };
+    h.store.updateEvent(admin, h.event.id, freshInput, crypto.randomUUID());
     const member = h.store.register(admin, h.event.id, { name: "Repeat User", memberId: "member-repeat" }, crypto.randomUUID());
     h.store.checkin(admin, h.event.id, member.id, crypto.randomUUID());
-    const secondEvent = h.store.createEvent(admin, { ...input, title: "UNITY SECOND EVENT" }, crypto.randomUUID());
+    const secondEvent = h.store.createEvent(admin, { ...freshInput, title: "UNITY SECOND EVENT" }, crypto.randomUUID());
     const sameMember = h.store.register(admin, secondEvent.id, { name: "Repeat User", memberId: "member-repeat" }, crypto.randomUUID());
     assert.equal(sameMember.id, member.id);
     h.store.checkin(admin, secondEvent.id, member.id, crypto.randomUUID());
