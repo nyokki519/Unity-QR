@@ -18,6 +18,7 @@ const state = {
   sort: "name",
 };
 const pending = new Map();
+let exportObjectUrl = null;
 const hasPendingCheckin = () => [...pending.keys()].some(key=>key.startsWith('POSTcheckins'));
 let scanner = null,
   toastTimer = null,
@@ -313,8 +314,8 @@ async function exportCSV(type) {
   const lines = [columns.map(c=>csvCell(c[0])).join(","), ...result.rows.map(row=>columns.map(c=>csvCell(row[c[1]])).join(","))];
   const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {type:"text/csv;charset=utf-8"});
   const url = URL.createObjectURL(blob);
-  const previousUrl = document.querySelector("#downloadExport")?.dataset.url;
-  if (previousUrl) URL.revokeObjectURL(previousUrl);
+  if (exportObjectUrl) URL.revokeObjectURL(exportObjectUrl);
+  exportObjectUrl = url;
   const filename = `unityqr-${type}-${new Date().toISOString().slice(0,10)}.csv`;
   const target = document.querySelector("#exportResult");
   if (!target) { URL.revokeObjectURL(url); throw new Error("CSVの保存欄を表示できません。画面を開き直してください。"); }
