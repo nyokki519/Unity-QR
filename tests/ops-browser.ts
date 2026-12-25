@@ -262,6 +262,18 @@ try {
     },
   );
   await run(
+    "Admin can prepare a participant CSV and receives a direct mobile-friendly download link",
+    async (page) => {
+      await page.getByRole("button", { name: "分析・CSV", exact: true }).click();
+      await page.getByRole("button", { name: "参加者・リピート集計 CSV", exact: true }).click();
+      const download = page.locator("#downloadExport");
+      await expect(download).toBeVisible();
+      await expect(download).toHaveAttribute("href", /^blob:/);
+      await expect(download).toHaveAttribute("download", /^unityqr-participants-/);
+      await expect(page.locator("#exportResult")).toContainText("件のCSVを準備しました");
+    },
+  );
+  await run(
     "Viewer sees assigned participants but cannot issue QR or write attendance",
     async (page) => {
       await page.getByRole("button", { name: "参加者", exact: true }).click();

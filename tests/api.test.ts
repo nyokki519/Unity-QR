@@ -584,3 +584,59 @@ test('participant private link API requires authentication, scoped write role, i
  assert.equal((await h.call('/api/v2/participant-link','POST',{...body,eventId:crypto.randomUUID()},staff)).status,403);
  }finally{await h.close();}
 });
+
+
+test("participant exports count repeat visits by stable member identity and enforce event scope", async () => {
+  const h = await harness();
+  try {
+    assert.equal((await h.call("/api/v2/exports?type=participants")).status, 401);
+    const freshInput = { ...input, startsAt: new Date().toISOString(), opensAt: new Date(Date.now() - 60000).toISOString(), closesAt: new Date(Date.now() + 3600000).toISOString() };
+    h.store.updateEvent(admin, h.event.id, freshInput, crypto.randomUUID());
+    const member = h.store.register(admin, h.event.id, { name: "Repeat User", memberId: "member-repeat" }, crypto.randomUUID());
+    h.store.checkin(admin, h.event.id, member.id, crypto.randomUUID());
+    const secondEvent = h.store.createEvent(admin, { ...freshInput, title: "UNITY SECOND EVENT" }, crypto.randomUUID());
+    const sameMember = h.store.register(admin, secondEvent.id, { name: "Repeat User", memberId: "member-repeat" }, crypto.randomUUID());
+    assert.equal(sameMember.id, member.id);
+    h.store.checkin(admin, secondEvent.id, member.id, crypto.randomUUID());
+
+    const adminCookie = await h.login();
+    const response = await h.call("/api/v2/exports?type=participants&event=" + secondEvent.id, "GET", undefined, adminCookie);
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    const repeated = data.rows.find((row: any) => row.participantId === member.id);
+    assert.equal(repeated.attendanceCount, 2);
+    assert.equal(repeated.repeatStatus, "リピーター");
+    assert.equal(repeated.registrationCount, 2);
+    assert.ok(repeated.firstVisitAt);
+    assert.ok(repeated.lastVisitAt);
+
+    const cancelled = h.store.register(admin, secondEvent.id, { name: "Cancelled Person", memberId: "member-cancelled" }, crypto.randomUUID());
+    h.store.cancel(admin, secondEvent.id, cancelled.id, "test cancellation", crypto.randomUUID());
+    const eventSummary = await h.call("/api/v2/exports?type=events&event=" + secondEvent.id, "GET", undefined, adminCookie);
+    assert.equal(eventSummary.status, 200);
+    const eventRows = await eventSummary.json();
+    assert.equal(eventRows.rows[0].registrationCount, 2);
+    assert.equal(eventRows.rows[0].cancellationCount, 1);
+    assert.equal(eventRows.rows[0].attendanceCount, 1);
+
+    h.store.undo(admin, secondEvent.id, member.id, "test undo", crypto.randomUUID());
+    const afterUndo = await h.call("/api/v2/exports?type=participants&event=" + secondEvent.id, "GET", undefined, adminCookie);
+    const afterUndoRows = await afterUndo.json();
+    const afterUndoPerson = afterUndoRows.rows.find((row: any) => row.participantId === member.id);
+    assert.equal(afterUndoPerson.attendanceCount, 1);
+    assert.equal(afterUndoPerson.repeatStatus, "初回参加");
+
+    assert.equal((await h.call("/api/v2/exports?type=participants&from=2026-02-30", "GET", undefined, adminCookie)).status, 400);
+    assert.equal((await h.call("/api/v2/exports?type=unknown", "GET", undefined, adminCookie)).status, 400);
+
+    const staffCookie = await h.login("staff");
+    assert.equal((await h.call("/api/v2/exports?type=participants&event=" + secondEvent.id, "GET", undefined, staffCookie)).status, 403);
+    const scoped = await h.call("/api/v2/exports?type=participants&event=" + h.event.id, "GET", undefined, staffCookie);
+    assert.equal(scoped.status, 200);
+    const staffData = await scoped.json();
+    const staffMember = staffData.rows.find((row: any) => row.participantId === member.id);
+    assert.equal(staffMember.attendanceCount, 1);
+  } finally {
+    await h.close();
+  }
+});

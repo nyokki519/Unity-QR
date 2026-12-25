@@ -18,6 +18,7 @@ const state = {
   sort: "name",
 };
 const pending = new Map();
+let exportObjectUrl = null;
 const hasPendingCheckin = () => [...pending.keys()].some(key=>key.startsWith('POSTcheckins'));
 let scanner = null,
   toastTimer = null,
@@ -76,6 +77,8 @@ const errors = {
   integration_failed: "連携先に接続できません。受付記録は保存されています。",
   invalid_snapshot: "取込ファイルの形式が正しくありません。",
   invalid_input: "入力内容を確認してください。",
+  invalid_export_filter: "CSVの対象期間を確認してください。",
+  invalid_export_type: "CSVの種類を確認してください.",
   invalid_event: "開催日時・受付時間・定員を確認してください。",
   reason_required: "変更理由を入力してください。",
   password_length: "パスワードは16〜128文字にしてください。",
@@ -176,6 +179,7 @@ const views = [
   ["participants", "参加者", "♧"],
   ["events", "イベント", "◇"],
   ["history", "履歴", "≡"],
+  ["exports", "分析・CSV", "⇩"],
   ["settings", "設定", "⚙"],
 ];
 function renderShell() {
@@ -279,6 +283,45 @@ function participants() {
       : empty("イベントを選択してください。"))
   );
 }
+function exportsHTML() {
+  const choices = [...state.events, ...state.archivedEvents];
+  return pageHead("参加者分析・CSV出力", "実際の受付確定履歴を基準に、参加回数・リピーター・イベント別実績を出力します。") +
+    `<section class="panel"><div class="formGrid">
+      <label>対象イベント<select id="exportEvent"><option value="">全イベント</option>${choices.map(e=>`<option value="${esc(e.id)}">${esc(e.title)} · ${date(e.startsAt)}</option>`).join("")}</select></label>
+      <label>開始日<input id="exportFrom" type="date"></label>
+      <label>終了日<input id="exportTo" type="date"></label>
+    </div><p class="hint">期間はイベント開催日（日本時間）で対象者・イベント履歴を絞り込みます。参加者の申込回数・実参加回数・初回／最終参加日は閲覧可能な全イベントの累計です。参加者の同一性は参加者IDを基準にし、名前だけで統合しません。受付取消済みの記録は実参加回数に含めません。</p>
+    <div class="actions"><button class="primary" data-action="exportParticipants">参加者・リピート集計 CSV</button><button class="secondary" data-action="exportAttendance">受付履歴 CSV</button><button class="secondary" data-action="exportEvents">イベント別集計 CSV</button></div><div id="exportResult" aria-live="polite" class="hint"></div></section>
+    <section class="panel"><h2>出力内容</h2><ul><li>参加者：参加者ID、氏名、会員ID、申込回数、キャンセル回数、実参加回数、初回・最終参加日時、初回参加／リピーター区分</li><li>受付履歴：イベント、開催日、参加者、受付日時、受付方法</li><li>イベント別：イベント名、開催日、会場、申込数、キャンセル数、実参加数</li></ul><p class="hint">CSVはExcelで開きやすいUTF-8 BOM付きです。</p></section>`;
+}
+function csvCell(value) {
+  let text = String(value ?? "");
+  if (/^\s*[=+\-@]/.test(text)) text = "'" + text;
+  return '"' + text.replace(/"/g, '""') + '"';
+}
+async function exportCSV(type) {
+  const eventId = document.querySelector("#exportEvent")?.value || "";
+  const from = document.querySelector("#exportFrom")?.value || "";
+  const to = document.querySelector("#exportTo")?.value || "";
+  if (from && to && from > to) throw new Error("開始日は終了日以前の日付にしてください。");
+  const query = new URLSearchParams({ type, ...(eventId ? {event:eventId} : {}), ...(from ? {from} : {}), ...(to ? {to} : {}) });
+  const result = await api("exports?" + query.toString());
+  const columns = {
+    participants: [["参加者ID","participantId"],["氏名","name"],["会員ID","memberId"],["申込回数","registrationCount"],["キャンセル回数","cancellationCount"],["実参加回数","attendanceCount"],["初回参加日時","firstVisitAt"],["最終参加日時","lastVisitAt"],["区分","repeatStatus"]],
+    attendance: [["イベントID","eventId"],["イベント名","eventTitle"],["開催日時","eventDate"],["参加者ID","participantId"],["氏名","name"],["会員ID","memberId"],["受付日時","checkedInAt"],["受付方法","source"]],
+    events: [["イベントID","eventId"],["イベント名","eventTitle"],["開催日時","eventDate"],["会場","venue"],["申込数","registrationCount"],["キャンセル数","cancellationCount"],["実参加数","attendanceCount"]],
+  }[type];
+  const lines = [columns.map(c=>csvCell(c[0])).join(","), ...result.rows.map(row=>columns.map(c=>csvCell(row[c[1]])).join(","))];
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {type:"text/csv;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  if (exportObjectUrl) URL.revokeObjectURL(exportObjectUrl);
+  exportObjectUrl = url;
+  const filename = `unityqr-${type}-${new Date().toISOString().slice(0,10)}.csv`;
+  const target = document.querySelector("#exportResult");
+  if (!target) { URL.revokeObjectURL(url); throw new Error("CSVの保存欄を表示できません。画面を開き直してください。"); }
+  target.innerHTML = `<p>${result.rows.length}件のCSVを準備しました。</p><a id="downloadExport" class="secondary" data-url="${url}" href="${url}" download="${filename}">CSVをダウンロード</a><p class="hint">iPhoneでは上のリンクをタップして保存・共有してください。</p>`;
+  notify(`${result.rows.length}件のCSVを準備しました。ダウンロードリンクをタップしてください。`);
+}
 function scannerHTML() {
   return (
     pageHead(
@@ -369,6 +412,7 @@ function renderView() {
     participants,
     scanner: scannerHTML,
     events: eventsHTML,
+    exports: exportsHTML,
     history: () =>
       pageHead(
         "チェックイン履歴",
@@ -685,6 +729,10 @@ document.addEventListener("click", async (e) => {
     actionRevision = revision;
   if (!action) return;
   try {
+    if (action === "exportParticipants" || action === "exportAttendance" || action === "exportEvents") {
+      await exportCSV(({exportParticipants:"participants",exportAttendance:"attendance",exportEvents:"events"})[action]);
+      return;
+    }
     if(['archiveEvent','restoreEvent'].includes(action)&&admin()){
       const item=[...state.events,...state.archivedEvents].find(e=>e.id===button.dataset.event);if(!item)return;
       dialog(action==='restoreEvent'?'イベントを復元':'イベントを削除・中止',`<p>${esc(item.title)}</p><p class="hint">削除は一覧からの非表示です。参加者と受付履歴を保持し、後から復元できます。削除中はQR発行・受付を停止します。</p><form id="eventArchiveForm" data-event="${esc(item.id)}" data-action="${action==='restoreEvent'?'restore':'archive'}"><label>理由<input name="reason" required maxlength="240"></label><button class="danger full">${action==='restoreEvent'?'復元する':'確認して削除・中止'}</button></form>`);

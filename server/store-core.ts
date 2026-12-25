@@ -541,6 +541,92 @@ export class ReceptionStore {
       },
     );
   }
+  exportData(actor: Actor, filter: { eventId?: string; from?: string; to?: string } = {}) {
+    const validDate = (value?: string) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z")) && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value);
+    if (!validDate(filter.from) || !validDate(filter.to)) fail("invalid_export_filter");
+    if (filter.from && filter.to && filter.from > filter.to) fail("invalid_export_filter");
+    const day = (value: string) => new Date(Date.parse(value) + 9 * 3600_000).toISOString().slice(0, 10);
+    const accessibleEvents = this.rows("SELECT id,title,starts_at startsAt,venue FROM events ORDER BY starts_at")
+      .filter((e) => actor.role === "Admin" || actor.events.includes(e.id));
+    const events = accessibleEvents
+      .filter((e) => !filter.eventId || e.id === filter.eventId)
+      .filter((e) => !filter.from || day(e.startsAt) >= filter.from)
+      .filter((e) => !filter.to || day(e.startsAt) <= filter.to);
+    if (filter.eventId && !accessibleEvents.some((e) => e.id === filter.eventId)) fail("forbidden", 403);
+    const ids = events.map((e) => e.id);
+    const allIds = accessibleEvents.map((e) => e.id);
+    if (!ids.length || !allIds.length) return { participants: [], attendance: [], events: [] };
+    const marks = ids.map(() => "?").join(",");
+    const allMarks = allIds.map(() => "?").join(",");
+    const registrations = this.rows(
+      `SELECT r.event_id eventId,r.participant_id participantId,r.status,p.name,p.member_id memberId
+       FROM registrations r JOIN participants p ON p.id=r.participant_id
+       WHERE r.event_id IN (${marks}) ORDER BY p.name,r.event_id`,
+      ...ids,
+    );
+    const allRegistrations = this.rows(
+      `SELECT r.event_id eventId,r.participant_id participantId,r.status,p.name,p.member_id memberId
+       FROM registrations r JOIN participants p ON p.id=r.participant_id
+       WHERE r.event_id IN (${allMarks})`,
+      ...allIds,
+    );
+    const visits = this.rows(
+      `SELECT a.event_id eventId,a.participant_id participantId,a.checked_in_at checkedInAt,a.source,
+       p.name,p.member_id memberId,e.title eventTitle,e.starts_at eventStartsAt
+       FROM attendance a JOIN participants p ON p.id=a.participant_id
+       JOIN events e ON e.id=a.event_id
+       WHERE a.state='in' AND a.event_id IN (${marks}) ORDER BY a.checked_in_at`,
+      ...ids,
+    );
+    const allVisits = this.rows(
+      `SELECT a.event_id eventId,a.participant_id participantId,a.checked_in_at checkedInAt
+       FROM attendance a WHERE a.state='in' AND a.event_id IN (${allMarks})`,
+      ...allIds,
+    );
+    const cohort = new Set(registrations.map((r) => r.participantId));
+    const people = new Map<string, any>();
+    for (const row of allRegistrations) {
+      if (!cohort.has(row.participantId)) continue;
+      const item = people.get(row.participantId) || {
+        participantId: row.participantId, name: row.name, memberId: row.memberId || "",
+        registrationCount: 0, cancellationCount: 0, attendanceCount: 0,
+        firstVisitAt: "", lastVisitAt: "",
+      };
+      item.registrationCount++;
+      if (row.status === "cancelled") item.cancellationCount++;
+      people.set(row.participantId, item);
+    }
+    for (const row of allVisits) {
+      if (!cohort.has(row.participantId)) continue;
+      const item = people.get(row.participantId);
+      if (!item) continue;
+      item.attendanceCount++;
+      if (!item.firstVisitAt || row.checkedInAt < item.firstVisitAt) item.firstVisitAt = row.checkedInAt;
+      if (!item.lastVisitAt || row.checkedInAt > item.lastVisitAt) item.lastVisitAt = row.checkedInAt;
+    }
+    const participantRows = [...people.values()].map((p) => ({
+      ...p, repeatStatus: p.attendanceCount >= 2 ? "リピーター" : p.attendanceCount === 1 ? "初回参加" : "未参加",
+    })).sort((a, b) => b.attendanceCount - a.attendanceCount || a.name.localeCompare(b.name, "ja"));
+    const eventRows = events.map((e) => {
+      const registered = registrations.filter((r) => r.eventId === e.id);
+      const checked = visits.filter((v) => v.eventId === e.id);
+      return {
+        eventId: e.id, eventTitle: e.title, eventDate: e.startsAt, venue: e.venue,
+        registrationCount: registered.length,
+        cancellationCount: registered.filter((r) => r.status === "cancelled").length,
+        attendanceCount: checked.length,
+      };
+    });
+    return {
+      participants: participantRows,
+      attendance: visits.map((v) => ({
+        eventId: v.eventId, eventTitle: v.eventTitle, eventDate: v.eventStartsAt,
+        participantId: v.participantId, name: v.name, memberId: v.memberId || "",
+        checkedInAt: v.checkedInAt, source: v.source,
+      })),
+      events: eventRows,
+    };
+  }
   history(actor: Actor, eventId: string) {
     this.event(actor, eventId);
     return this.rows(
